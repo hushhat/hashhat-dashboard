@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ハッシュハット チャンネル分析</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@300;400;500;700;900&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #0a0e1a; --surface: #111827; --surface2: #1a2236; --border: #1e2d45;
+    --accent-short: #00d4ff; --accent-long: #ff6b35; --accent-live: #a855f7;
+    --accent-watch: #22c55e; --accent-subs: #f59e0b;
+    --text: #e2e8f0; --text-dim: #64748b;
+  }
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body { font-family:'Noto Sans JP',sans-serif; background:var(--bg); color:var(--text); min-height:100vh; }
+  .bg-grid {
+    position:fixed; inset:0;
+    background-image: linear-gradient(rgba(0,212,255,0.03) 1px,transparent 1px), linear-gradient(90deg,rgba(0,212,255,0.03) 1px,transparent 1px);
+    background-size:40px 40px; pointer-events:none; z-index:0;
+  }
+  .header {
+    position:relative; z-index:10; padding:28px 40px 0;
+    display:flex; align-items:flex-end; gap:20px;
+    border-bottom:1px solid var(--border);
+  }
+  .logo-area { padding-bottom:20px; }
+  .channel-tag { font-family:'Space Mono',monospace; font-size:11px; color:var(--accent-short); letter-spacing:3px; margin-bottom:4px; }
+  .channel-name { font-size:26px; font-weight:900; color:#fff; }
+  .channel-name span { color:var(--accent-short); }
+  .update-badge {
+    margin-left:12px; font-size:11px;
+    background:rgba(34,197,94,0.15); color:#22c55e;
+    border:1px solid rgba(34,197,94,0.3);
+    padding:3px 10px; border-radius:20px;
+    font-family:'Space Mono',monospace; vertical-align:middle;
+  }
+  .tabs { display:flex; gap:2px; margin-left:auto; align-self:flex-end; }
+  .tab {
+    padding:11px 20px; font-size:13px; font-weight:500; cursor:pointer;
+    transition:all 0.2s; color:var(--text-dim); background:transparent; border:none;
+    border-bottom:2px solid transparent; font-family:'Noto Sans JP',sans-serif;
+    white-space:nowrap; display:flex; align-items:center; gap:7px;
+  }
+  .tab .dot { width:7px; height:7px; border-radius:50%; flex-shrink:0; }
+  .tab:hover { color:var(--text); }
+  .tab.active { color:#fff; font-weight:700; }
+  .tab[data-tab="short"] .dot { background:var(--accent-short); }
+  .tab[data-tab="long"]  .dot { background:var(--accent-long); }
+  .tab[data-tab="live"]  .dot { background:var(--accent-live); }
+  .tab[data-tab="watch"] .dot { background:var(--accent-watch); }
+  .tab[data-tab="subs"]  .dot { background:var(--accent-subs); }
+  .tab[data-tab="short"].active { border-bottom-color:var(--accent-short); }
+  .tab[data-tab="long"].active  { border-bottom-color:var(--accent-long); }
+  .tab[data-tab="live"].active  { border-bottom-color:var(--accent-live); }
+  .tab[data-tab="watch"].active { border-bottom-color:var(--accent-watch); }
+  .tab[data-tab="subs"].active  { border-bottom-color:var(--accent-subs); }
+  .main { position:relative; z-index:10; padding:28px 40px; }
+  .panel { display:none; }
+  .panel.active { display:block; animation:fadeUp 0.3s ease; }
+  @keyframes fadeUp { from{opacity:0;transform:translateY(10px)} to{opacity:1;transform:translateY(0)} }
+  .panel-header { display:flex; align-items:flex-start; justify-content:space-between; margin-bottom:24px; }
+  .panel-title { font-size:20px; font-weight:700; color:#fff; }
+  .panel-subtitle { font-size:12px; color:var(--text-dim); margin-top:4px; font-weight:300; }
+  .stats-row { display:flex; gap:10px; }
+  .stat-chip { padding:10px 16px; border-radius:8px; text-align:center; min-width:100px; }
+  .stat-chip .val { font-family:'Space Mono',monospace; font-size:17px; font-weight:700; line-height:1; }
+  .stat-chip .lbl { font-size:11px; color:var(--text-dim); margin-top:4px; font-weight:300; }
+  #panel-short .stat-chip { background:rgba(0,212,255,0.08); border:1px solid rgba(0,212,255,0.2); }
+  #panel-short .stat-chip .val { color:var(--accent-short); }
+  #panel-long .stat-chip  { background:rgba(255,107,53,0.08); border:1px solid rgba(255,107,53,0.2); }
+  #panel-long .stat-chip .val  { color:var(--accent-long); }
+  #panel-live .stat-chip  { background:rgba(168,85,247,0.08); border:1px solid rgba(168,85,247,0.2); }
+  #panel-live .stat-chip .val  { color:var(--accent-live); }
+  #panel-watch .stat-chip { background:rgba(34,197,94,0.08);  border:1px solid rgba(34,197,94,0.2); }
+  #panel-watch .stat-chip .val { color:var(--accent-watch); }
+  #panel-subs .stat-chip  { background:rgba(245,158,11,0.08); border:1px solid rgba(245,158,11,0.2); }
+  #panel-subs .stat-chip .val  { color:var(--accent-subs); }
+  .chart-wrap { background:var(--surface); border:1px solid var(--border); border-radius:16px; padding:24px; position:relative; overflow:hidden; }
+  .chart-wrap::before { content:''; position:absolute; top:0; left:0; right:0; height:1px; }
+  #panel-short .chart-wrap::before { background:linear-gradient(90deg,transparent,var(--accent-short),transparent); }
+  #panel-long  .chart-wrap::before { background:linear-gradient(90deg,transparent,var(--accent-long),transparent); }
+  #panel-live  .chart-wrap::before { background:linear-gradient(90deg,transparent,var(--accent-live),transparent); }
+  #panel-watch .chart-wrap::before { background:linear-gradient(90deg,transparent,var(--accent-watch),transparent); }
+  #panel-subs  .chart-wrap::before { background:linear-gradient(90deg,transparent,var(--accent-subs),transparent); }
+  .chart-canvas-wrap { height:400px; position:relative; }
+  .loading { display:flex; align-items:center; justify-content:center; height:200px; font-size:14px; color:var(--text-dim); }
+</style>
+</head>
+<body>
+<div class="bg-grid"></div>
+<div class="header">
+  <div class="logo-area">
+    <div class="channel-tag">YouTube Analytics</div>
+    <div class="channel-name">ハッシュ<span>ハット</span>
+      <span class="update-badge" id="update-date">読み込み中...</span>
+    </div>
+  </div>
+  <div class="tabs">
+    <button class="tab active" data-tab="short"><span class="dot"></span>ショート動画</button>
+    <button class="tab" data-tab="long"><span class="dot"></span>ロング動画</button>
+    <button class="tab" data-tab="live"><span class="dot"></span>配信</button>
+    <button class="tab" data-tab="watch"><span class="dot"></span>総再生時間</button>
+    <button class="tab" data-tab="subs"><span class="dot"></span>チャンネル登録者</button>
+  </div>
+</div>
+<div class="main">
+  <div class="panel active" id="panel-short">
+    <div class="panel-header">
+      <div><div class="panel-title">ショート動画 月別投稿本数</div><div class="panel-subtitle">60秒以下の動画</div></div>
+      <div class="stats-row">
+        <div class="stat-chip"><div class="val" id="short-total">—</div><div class="lbl">累計本数</div></div>
+        <div class="stat-chip"><div class="val" id="short-max">—</div><div class="lbl">最多月</div></div>
+        <div class="stat-chip"><div class="val" id="short-avg">—</div><div class="lbl">月平均</div></div>
+      </div>
+    </div>
+    <div class="chart-wrap"><div class="chart-canvas-wrap"><canvas id="chart-short"></canvas></div></div>
+  </div>
+  <div class="panel" id="panel-long">
+    <div class="panel-header">
+      <div><div class="panel-title">ロング動画 月別投稿本数</div><div class="panel-subtitle">61秒〜1時間未満の動画</div></div>
+      <div class="stats-row">
+        <div class="stat-chip"><div class="val" id="long-total">—</div><div class="lbl">累計本数</div></div>
+        <div class="stat-chip"><div class="val" id="long-max">—</div><div class="lbl">最多月</div></div>
+        <div class="stat-chip"><div class="val" id="long-avg">—</div><div class="lbl">月平均</div></div>
+      </div>
+    </div>
+    <div class="chart-wrap"><div class="chart-canvas-wrap"><canvas id="chart-long"></canvas></div></div>
+  </div>
+  <div class="panel" id="panel-live">
+    <div class="panel-header">
+      <div><div class="panel-title">配信 月別本数</div><div class="panel-subtitle">ライブ配信・ASMR・長時間配信</div></div>
+      <div class="stats-row">
+        <div class="stat-chip"><div class="val" id="live-total">—</div><div class="lbl">累計本数</div></div>
+        <div class="stat-chip"><div class="val" id="live-max">—</div><div class="lbl">最多月</div></div>
+        <div class="stat-chip"><div class="val" id="live-avg">—</div><div class="lbl">月平均</div></div>
+      </div>
+    </div>
+    <div class="chart-wrap"><div class="chart-canvas-wrap"><canvas id="chart-live"></canvas></div></div>
+  </div>
+  <div class="panel" id="panel-watch">
+    <div class="panel-header">
+      <div><div class="panel-title">総再生時間（時間）</div><div class="panel-subtitle">月別の総再生時間推移</div></div>
+      <div class="stats-row">
+        <div class="stat-chip"><div class="val" id="watch-total">—</div><div class="lbl">累計（時間）</div></div>
+        <div class="stat-chip"><div class="val" id="watch-max">—</div><div class="lbl">最高月</div></div>
+        <div class="stat-chip"><div class="val" id="watch-avg">—</div><div class="lbl">月平均</div></div>
+      </div>
+    </div>
+    <div class="chart-wrap"><div class="chart-canvas-wrap"><canvas id="chart-watch"></canvas></div></div>
+  </div>
+  <div class="panel" id="panel-subs">
+    <div class="panel-header">
+      <div><div class="panel-title">チャンネル登録者数 月別増加数</div><div class="panel-subtitle">月別登録者増加数</div></div>
+      <div class="stats-row">
+        <div class="stat-chip"><div class="val" id="subs-total">—</div><div class="lbl">累計増加数</div></div>
+        <div class="stat-chip"><div class="val" id="subs-max">—</div><div class="lbl">最高月</div></div>
+        <div class="stat-chip"><div class="val" id="subs-avg">—</div><div class="lbl">月平均</div></div>
+      </div>
+    </div>
+    <div class="chart-wrap"><div class="chart-canvas-wrap"><canvas id="chart-subs"></canvas></div></div>
+  </div>
+</div>
+<script>
+const CHART_OPTS = {
+  responsive:true, maintainAspectRatio:false,
+  interaction:{mode:'index',intersect:false},
+  plugins:{
+    legend:{display:false},
+    tooltip:{backgroundColor:'#111827',borderColor:'#1e2d45',borderWidth:1,titleFont:{family:'Noto Sans JP',size:13},bodyFont:{family:'Space Mono',size:12},padding:12}
+  },
+  scales:{
+    x:{grid:{color:'rgba(30,45,69,0.8)'},ticks:{color:'#64748b',font:{family:'Noto Sans JP',size:11},maxRotation:45},border:{color:'#1e2d45'}},
+    y:{grid:{color:'rgba(30,45,69,0.8)'},ticks:{color:'#64748b',font:{family:'Space Mono',size:11}},border:{color:'#1e2d45'}}
+  }
+};
+const charts = {};
+function buildChart(id, labels, data, color, labelText, fmtFn) {
+  if(charts[id]) charts[id].destroy();
+  const ctx = document.getElementById(id).getContext('2d');
+  const grad = ctx.createLinearGradient(0,0,0,400);
+  grad.addColorStop(0, color+'40'); grad.addColorStop(1, color+'00');
+  const opts = JSON.parse(JSON.stringify(CHART_OPTS));
+  if(fmtFn) opts.scales.y.ticks.callback = fmtFn;
+  opts.plugins.tooltip.callbacks = { label: c => ` ${labelText}: ${fmtFn ? fmtFn(c.parsed.y) : c.parsed.y}` };
+  charts[id] = new Chart(ctx, {
+    type:'line',
+    data:{ labels, datasets:[{ data, borderColor:color, borderWidth:2.5, backgroundColor:grad, fill:true, tension:0.4, pointBackgroundColor:color, pointBorderColor:'#0a0e1a', pointBorderWidth:2, pointRadius:4, pointHoverRadius:7, pointHoverBackgroundColor:color, pointHoverBorderColor:'#fff', pointHoverBorderWidth:2 }] },
+    options:opts
+  });
+}
+function setStats(prefix, data, fmtFn) {
+  const active = data.filter(v=>v>0);
+  const total = data.reduce((a,b)=>a+b,0);
+  const max = data.length ? Math.max(...data) : 0;
+  const avg = active.length ? total/active.length : 0;
+  const fmt = fmtFn || (v => Math.round(v).toLocaleString());
+  document.getElementById(prefix+'-total').textContent = fmt(total);
+  document.getElementById(prefix+'-max').textContent = fmt(max);
+  document.getElementById(prefix+'-avg').textContent = fmt(avg);
+}
+async function init() {
+  const res = await fetch('data.json');
+  const D = await res.json();
+  const labels = D.months.map(m => m.replace('-','/'));
+  buildChart('chart-short', labels, D.short,       '#00d4ff', 'ショート動画');
+  buildChart('chart-long',  labels, D.long,        '#ff6b35', 'ロング動画');
+  buildChart('chart-live',  labels, D.live,        '#a855f7', '配信');
+  buildChart('chart-watch', labels, D.watchTime,   '#22c55e', '総再生時間', v=>v>=1000?(v/1000).toFixed(1)+'k':v);
+  buildChart('chart-subs',  labels, D.subscribers, '#f59e0b', '登録者増加');
+  setStats('short', D.short);
+  setStats('long',  D.long);
+  setStats('live',  D.live);
+  setStats('watch', D.watchTime, v=>v>=1000?(v/1000).toFixed(1)+'k時間':v+'h');
+  setStats('subs',  D.subscribers);
+  document.getElementById('update-date').textContent = '更新: ' + D.updated;
+}
+init().catch(e => {
+  document.getElementById('update-date').textContent = 'データ読込エラー';
+  console.error(e);
+});
+document.querySelectorAll('.tab').forEach(tab => {
+  tab.addEventListener('click', () => {
+    const t = tab.dataset.tab;
+    document.querySelectorAll('.tab').forEach(b=>b.classList.remove('active'));
+    document.querySelectorAll('.panel').forEach(p=>p.classList.remove('active'));
+    tab.classList.add('active');
+    document.getElementById('panel-'+t).classList.add('active');
+  });
+});
+</script>
+</body>
+</html>
